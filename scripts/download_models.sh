@@ -22,7 +22,7 @@ fi
 # 下载MobileNet-SSD caffemodel文件
 if [ ! -f "MobileNetSSD_deploy.caffemodel" ]; then
     echo "正在下载模型文件(约23MB)..."
-    wget -q "https://github.com/chuanqi305/MobileNet-SSD/raw/master/MobileNetSSD_deploy.caffemodel" -O MobileNetSSD_deploy.caffemodel
+    wget -q "https://raw.githubusercontent.com/chuanqi305/MobileNet-SSD/master/mobilenet_iter_73000.caffemodel" -O MobileNetSSD_deploy.caffemodel
     echo "✓ 下载完成: MobileNetSSD_deploy.caffemodel"
 else
     echo "- 模型已存在: MobileNetSSD_deploy.caffemodel"
