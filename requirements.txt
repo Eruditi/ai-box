@@ -7,7 +7,7 @@ psutil>=7.2.2
 numpy>=2.5.5
 
 # AI推理依赖
-ultralytics>=8.4.231
+ultralytics>=8.4.232
 onnxruntime>=1.32.0
 
 # 网络管理依赖 (Linux only)
