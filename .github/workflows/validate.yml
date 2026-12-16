@@ -1,0 +1,56 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syntax:
+    name: 语法与配置检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Python 语法检查
+        run: python -m compileall -q src scripts tests
+
+      - name: Shell 脚本语法检查
+        run: |
+          set -euo pipefail
+          for f in scripts/*.sh; do
+            bash -n "$f"
+            echo "ok $f"
+          done
+
+      - name: 配置文件解析
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet "pyyaml>=6"
+          python - <<'PY'
+          import glob
+          import yaml
+
+          paths = (
+              sorted(glob.glob("config/*.yaml"))
+              + sorted(glob.glob("plugins/*/plugin.json"))
+              + sorted(glob.glob(".github/workflows/*.yml"))
+          )
+          for path in paths:
+              with open(path, encoding="utf-8") as handle:
+                  yaml.safe_load(handle)
+              print("ok", path)
+          PY
