@@ -54,3 +54,21 @@ jobs:
                   yaml.safe_load(handle)
               print("ok", path)
           PY
+
+  test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # tests/ 只用到 numpy、cv2 和 pytest；cv2 走 headless 版，
+      # 不需要系统图形库，装完约 60 MB。
+      - name: 安装测试依赖
+        run: python -m pip install --quiet pytest "numpy>=2" opencv-python-headless
+
+      - name: 运行测试
+        run: python -m pytest tests -q
