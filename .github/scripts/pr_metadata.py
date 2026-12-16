@@ -19,7 +19,7 @@ def labels_for(files: list[str]) -> list[str]:
             picked.add("github_actions")
         elif name.endswith(".md"):
             picked.add("documentation")
-        elif name.startswith("mcp_server/") and name.endswith(".py"):
+        elif name.endswith(".py"):
             picked.add("python")
     return sorted(picked & ALLOWED)
 
