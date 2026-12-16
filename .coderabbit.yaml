@@ -1,0 +1,38 @@
+# CodeRabbit 评审配置（V2）
+# 文档：https://docs.coderabbit.ai/reference/configuration
+version: 2
+
+language: "zh-CN"
+tone_instructions: "直说问题和改法，不写客套话；不确定的地方标明「需人工确认」。"
+
+reviews:
+  profile: "chill"
+  high_level_summary: true
+  poem: false
+  review_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+  path_filters:
+    # 模型权重、截图、缓存产物不参与评审
+    - "!*.pt"
+    - "!*.onnx"
+    - "!ims/**"
+    - "!**/__pycache__/**"
+  path_instructions:
+    - path: "src/**"
+      instructions: |
+        - 关注：模型/推理调用失败时的错误处理与降级路径、超时与重试、显存与内存释放。
+        - 密钥与模型路径不得硬编码，配置文件缺失或非法时应有明确报错。
+        - 多 provider 分支（ai_provider.py）注意异常是否被静默吞掉。
+    - path: "scripts/**"
+      instructions: |
+        - shell 脚本关注：幂等性（重复执行是否安全）、失败即退出（set -e）、路径含空格与 Windows/Linux 差异。
+        - 下载与安装步骤要能断点重试，不要覆盖用户已有文件。
+    - path: "tests/**"
+      instructions: |
+        - 关注：新增行为是否有对应测试、边界与反例是否覆盖，而不是只测 happy path。
+    - path: "plugins/**"
+      instructions: |
+        - 插件接口契约是否与 example 一致；示例插件改动要同步 plugin.json 与文档。
