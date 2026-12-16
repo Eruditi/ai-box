@@ -26,7 +26,7 @@ jobs:
           python-version: "3.11"
 
       - name: Python 语法检查
-        run: python -m compileall -q src scripts tests
+        run: python -m compileall -q src scripts tests .github/scripts
 
       - name: Shell 脚本语法检查
         run: |
