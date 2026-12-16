@@ -1,0 +1,72 @@
+"""`.github/scripts/issue_triage.py` 在模型没给回复正文时的行为。
+
+脚本直接跑在 issue-triage 工作流里，退出码 0 就是绿色通过。回复正文为空时一条
+评论都发不出去，这时还返回 0 会让这一步看起来跑过了，所以这里锁死它必须失败。
+"""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / ".github" / "scripts" / "issue_triage.py"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("issue_triage", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+issue_triage = _load()
+
+
+@pytest.fixture
+def event(tmp_path, monkeypatch):
+    """一条正文为空的真人议题：最容易让模型吐不出回复正文的输入。"""
+    path = tmp_path / "event.json"
+    path.write_text(
+        json.dumps(
+            {
+                "issue": {"number": 7, "title": "启动就崩", "body": "", "user": {"type": "User"}},
+                "repository": {"full_name": "Eruditi/ai-box", "owner": {"login": "Eruditi"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(path))
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    return path
+
+
+def test_empty_comment_fails_instead_of_passing_silently(event, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": ""})
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
+
+    assert issue_triage.main() == 1
+    assert calls == []
+    assert "议题自动回复未生成" in capsys.readouterr().out
+
+
+def test_comment_is_posted_with_the_labels(event, monkeypatch):
+    calls = []
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": "补一下版本号"})
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
+
+    assert issue_triage.main() == 0
+    assert calls == [
+        ("PATCH", "/repos/Eruditi/ai-box/issues/7", {"assignees": ["Eruditi"]}),
+        ("POST", "/repos/Eruditi/ai-box/issues/7/labels", {"labels": ["bug"]}),
+        ("POST", "/repos/Eruditi/ai-box/issues/7/comments", {"body": "补一下版本号"}),
+    ]
+
+
+def test_dry_run_stays_quiet_when_there_is_no_comment(event, monkeypatch):
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": ""})
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: pytest.fail("dry run 不该发请求"))
+
+    assert issue_triage.main() == 0

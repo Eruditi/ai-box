@@ -79,8 +79,12 @@ def main() -> int:
 
     print(json.dumps({"repo": repo, "issue": number, "labels": labels, "comment": comment},
                      ensure_ascii=False, indent=2))
-    if os.environ.get("DRY_RUN") == "1" or not comment:
+    if os.environ.get("DRY_RUN") == "1":
         return 0
+    if not comment:
+        # 模型没给回复正文时这条议题收不到评论，静默返回 0 会让这一步显示通过
+        print("::error title=议题自动回复未生成::模型没有给出回复正文，本条议题没有分类，也没有回复")
+        return 1
 
     # 先安排（受理人、标签），再回复
     owner = event["repository"]["owner"]["login"]
