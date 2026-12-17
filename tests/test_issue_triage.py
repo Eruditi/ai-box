@@ -31,7 +31,7 @@ def event(tmp_path, monkeypatch):
         json.dumps(
             {
                 "issue": {"number": 7, "title": "启动就崩", "body": "", "user": {"type": "User"}},
-                "repository": {"full_name": "Eruditi/ai-box", "owner": {"login": "Eruditi"}},
+                "repository": {"full_name": "owner/repo", "owner": {"login": "owner"}},
             }
         ),
         encoding="utf-8",
@@ -50,7 +50,7 @@ def test_empty_comment_gets_the_fallback_reply(event, monkeypatch):
     assert issue_triage.main() == 0
     assert calls[-1] == (
         "POST",
-        "/repos/Eruditi/ai-box/issues/7/comments",
+        "/repos/owner/repo/issues/7/comments",
         {"body": issue_triage.FALLBACK_REPLY},
     )
 
@@ -62,9 +62,9 @@ def test_comment_is_posted_with_the_labels(event, monkeypatch):
 
     assert issue_triage.main() == 0
     assert calls == [
-        ("PATCH", "/repos/Eruditi/ai-box/issues/7", {"assignees": ["Eruditi"]}),
-        ("POST", "/repos/Eruditi/ai-box/issues/7/labels", {"labels": ["bug"]}),
-        ("POST", "/repos/Eruditi/ai-box/issues/7/comments", {"body": "补一下版本号"}),
+        ("PATCH", "/repos/owner/repo/issues/7", {"assignees": ["owner"]}),
+        ("POST", "/repos/owner/repo/issues/7/labels", {"labels": ["bug"]}),
+        ("POST", "/repos/owner/repo/issues/7/comments", {"body": "补一下版本号"}),
     ]
 
 
@@ -92,7 +92,7 @@ def test_labels_survive_a_string_answer(event, monkeypatch):
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
 
     assert issue_triage.main() == 0
-    assert calls[1] == ("POST", "/repos/Eruditi/ai-box/issues/7/labels", {"labels": ["bug"]})
+    assert calls[1] == ("POST", "/repos/owner/repo/issues/7/labels", {"labels": ["bug"]})
 
 
 def test_unknown_labels_are_reported_instead_of_vanishing(event, monkeypatch, capsys):
