@@ -47,6 +47,29 @@ def llm(title: str, body: str) -> dict:
     return json.loads(match.group(0))
 
 
+def pick_labels(raw) -> list[str]:
+    """把模型给的标签收敛成能直接用的标签名。
+
+    模型偶尔把 labels 写成字符串（"bug"）或大小写不统一（"Bug"）：前者按字符
+    遍历会被拆成 'b'、'u'、'g'，一个都匹配不上，标签全丢；后者精确比对同样匹配
+    不上。两种情况都不报错，议题只剩一条评论、没有分类，日志里也看不出问题。
+    这里统一按小写比对，丢掉不认识的标签，最多留两个。
+    """
+    if isinstance(raw, str):
+        candidates = [raw]
+    elif isinstance(raw, (list, tuple)):
+        candidates = list(raw)
+    else:
+        candidates = []
+
+    picked: list[str] = []
+    for item in candidates:
+        name = str(item).strip().lower()
+        if name in ALLOWED and name not in picked:
+            picked.append(name)
+    return picked[:2]
+
+
 def gh(method: str, path: str, payload: dict | None = None) -> None:
     req = urllib.request.Request(
         API + path,
@@ -74,7 +97,10 @@ def main() -> int:
     repo = event["repository"]["full_name"]
     number = issue["number"]
     result = llm(issue.get("title") or "", issue.get("body") or "")
-    labels = [x for x in result.get("labels", []) if x in ALLOWED][:2]
+    labels = pick_labels(result.get("labels"))
+    if result.get("labels") and not labels:
+        # 模型给了标签但一个都没对上，别让它悄悄消失
+        print(f"::warning title=标签未识别::模型给出的标签 {result.get('labels')!r} 不在可选范围内")
     comment = (result.get("comment") or "").strip()
 
     print(json.dumps({"repo": repo, "issue": number, "labels": labels, "comment": comment},
