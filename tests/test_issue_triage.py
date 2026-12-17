@@ -70,3 +70,30 @@ def test_dry_run_stays_quiet_when_there_is_no_comment(event, monkeypatch):
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: pytest.fail("dry run 不该发请求"))
 
     assert issue_triage.main() == 0
+
+
+def test_pick_labels_takes_a_string_and_ignores_case():
+    assert issue_triage.pick_labels("bug") == ["bug"]
+    assert issue_triage.pick_labels("Bug") == ["bug"]
+    assert issue_triage.pick_labels(["Question", "bug", "not-a-label"]) == ["question", "bug"]
+    assert issue_triage.pick_labels(["bug", "Bug"]) == ["bug"]
+    assert issue_triage.pick_labels(None) == []
+    assert issue_triage.pick_labels("nope") == []
+
+
+def test_labels_survive_a_string_answer(event, monkeypatch):
+    """模型把 labels 写成字符串时，标签也要真的落到议题上。"""
+    calls = []
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": "Bug", "comment": "补一下版本号"})
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
+
+    assert issue_triage.main() == 0
+    assert calls[1] == ("POST", "/repos/Eruditi/ai-box/issues/7/labels", {"labels": ["bug"]})
+
+
+def test_unknown_labels_are_reported_instead_of_vanishing(event, monkeypatch, capsys):
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["chore"], "comment": "补一下版本号"})
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: None)
+
+    assert issue_triage.main() == 0
+    assert "标签未识别" in capsys.readouterr().out
