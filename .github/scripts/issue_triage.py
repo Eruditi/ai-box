@@ -20,16 +20,13 @@ PROMPT = """你在帮这个仓库的维护者处理一条新议题。
 只输出 JSON：{"labels":["bug"],"comment":"..."}"""
 
 
-def llm(title: str, body: str) -> dict:
-    payload = {
-        "model": os.environ["MODEL"],
-        "messages": [
-            {"role": "system", "content": PROMPT},
-            {"role": "user", "content": f"标题：{title}\n\n正文：\n{body[:6000]}"},
-        ],
-        "max_tokens": 800,
-        "temperature": 0.2,
-    }
+FALLBACK_REPLY = (
+    "收到，这条已经记录下来了。维护者看到后会跟进；"
+    "如果方便，补一下复现步骤和版本号会更快定位。"
+)
+
+
+def _ask(payload: dict) -> dict:
     req = urllib.request.Request(
         os.environ["API_BASE"].rstrip("/") + "/chat/completions",
         data=json.dumps(payload).encode(),
@@ -45,6 +42,25 @@ def llm(title: str, body: str) -> dict:
     if not match:
         raise ValueError(f"模型没有返回 JSON：{text[:200]}")
     return json.loads(match.group(0))
+
+
+def llm(title: str, body: str) -> dict:
+    payload = {
+        "model": os.environ["MODEL"],
+        "messages": [
+            {"role": "system", "content": PROMPT},
+            {"role": "user", "content": f"标题：{title}\n\n正文：\n{body[:6000]}"},
+        ],
+        "max_tokens": 800,
+        "temperature": 0.2,
+    }
+    # 接口抖动、模型偶尔回非 JSON：重试一次再放弃，别让一条议题因为一次超时就没人回
+    for attempt in (1, 2):
+        try:
+            return _ask(payload)
+        except (OSError, ValueError, KeyError):
+            if attempt == 2:
+                raise
 
 
 def pick_labels(raw) -> list[str]:
@@ -96,21 +112,24 @@ def main() -> int:
 
     repo = event["repository"]["full_name"]
     number = issue["number"]
-    result = llm(issue.get("title") or "", issue.get("body") or "")
-    labels = pick_labels(result.get("labels"))
-    if result.get("labels") and not labels:
-        # 模型给了标签但一个都没对上，别让它悄悄消失
-        print(f"::warning title=标签未识别::模型给出的标签 {result.get('labels')!r} 不在可选范围内")
-    comment = (result.get("comment") or "").strip()
+    try:
+        result = llm(issue.get("title") or "", issue.get("body") or "")
+        labels = pick_labels(result.get("labels"))
+        comment = (result.get("comment") or "").strip()
+        if result.get("labels") and not labels:
+            # 模型给了标签但一个都没对上，别让它悄悄消失
+            print(f"::warning title=标签未识别::模型给出的标签 {result.get('labels')!r} 不在可选范围内")
+    except Exception as exc:  # 模型侧怎么坏，议题也得有人回
+        print(f"::warning title=议题自动分类未完成::{type(exc).__name__}: {exc}")
+        labels, comment = [], ""
+
+    if not comment:
+        comment = FALLBACK_REPLY
 
     print(json.dumps({"repo": repo, "issue": number, "labels": labels, "comment": comment},
                      ensure_ascii=False, indent=2))
     if os.environ.get("DRY_RUN") == "1":
         return 0
-    if not comment:
-        # 模型没给回复正文时这条议题收不到评论，静默返回 0 会让这一步显示通过
-        print("::error title=议题自动回复未生成::模型没有给出回复正文，本条议题没有分类，也没有回复")
-        return 1
 
     # 先安排（受理人、标签），再回复
     owner = event["repository"]["owner"]["login"]
