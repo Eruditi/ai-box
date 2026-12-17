@@ -41,14 +41,18 @@ def event(tmp_path, monkeypatch):
     return path
 
 
-def test_empty_comment_fails_instead_of_passing_silently(event, monkeypatch, capsys):
+def test_empty_comment_gets_the_fallback_reply(event, monkeypatch):
+    """模型没吐正文时，议题也要收到一条回复，不能一条都没有。"""
     calls = []
     monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": ""})
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
 
-    assert issue_triage.main() == 1
-    assert calls == []
-    assert "议题自动回复未生成" in capsys.readouterr().out
+    assert issue_triage.main() == 0
+    assert calls[-1] == (
+        "POST",
+        "/repos/Eruditi/ai-box/issues/7/comments",
+        {"body": issue_triage.FALLBACK_REPLY},
+    )
 
 
 def test_comment_is_posted_with_the_labels(event, monkeypatch):
@@ -97,3 +101,36 @@ def test_unknown_labels_are_reported_instead_of_vanishing(event, monkeypatch, ca
 
     assert issue_triage.main() == 0
     assert "标签未识别" in capsys.readouterr().out
+
+def test_model_failure_gets_the_fallback_reply(event, monkeypatch, capsys):
+    """整条模型调用失败时，也不能留个红叉、零回复。"""
+
+    def boom(title, body):
+        raise OSError("接口挂了")
+
+    calls = []
+    monkeypatch.setattr(issue_triage, "llm", boom)
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
+
+    assert issue_triage.main() == 0
+    assert calls[-1][2]["body"] == issue_triage.FALLBACK_REPLY
+    assert "议题自动分类未完成" in capsys.readouterr().out
+
+
+def test_llm_retries_once_before_giving_up(monkeypatch):
+    """接口抖一下就重试，两次都失败才抛。"""
+    answers = [OSError("超时"), {"labels": ["bug"], "comment": "好"}]
+    attempts = []
+
+    def fake_ask(payload):
+        attempts.append(1)
+        value = answers[len(attempts) - 1]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    monkeypatch.setenv("MODEL", "m")
+    monkeypatch.setattr(issue_triage, "_ask", fake_ask)
+
+    assert issue_triage.llm("标题", "正文") == {"labels": ["bug"], "comment": "好"}
+    assert len(attempts) == 2
