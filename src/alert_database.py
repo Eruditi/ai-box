@@ -51,27 +51,33 @@ class BaseDatabase(ABC):
 class SQLiteDatabase(BaseDatabase):
     """SQLite 数据库实现"""
 
-    _instance = None
+    _instances: Dict[str, "SQLiteDatabase"] = {}
     _lock = threading.Lock()
 
-    def __new__(cls, *args, **kwargs):
+    @staticmethod
+    def _resolve_path(db_path: str = None) -> str:
+        if db_path is None:
+            db_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data')
+            os.makedirs(db_dir, exist_ok=True)
+            db_path = os.path.join(db_dir, 'alerts.db')
+        return os.path.abspath(db_path)
+
+    def __new__(cls, db_path: str = None):
+        key = cls._resolve_path(db_path)
         with cls._lock:
-            if cls._instance is None:
-                cls._instance = super().__new__(cls)
-                cls._instance._initialized = False
-            return cls._instance
+            instance = cls._instances.get(key)
+            if instance is None:
+                instance = super().__new__(cls)
+                instance._initialized = False
+                cls._instances[key] = instance
+            return instance
 
     def __init__(self, db_path: str = None):
         if self._initialized:
             return
         self._initialized = True
 
-        if db_path is None:
-            db_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data')
-            os.makedirs(db_dir, exist_ok=True)
-            db_path = os.path.join(db_dir, 'alerts.db')
-
-        self.db_path = db_path
+        self.db_path = self._resolve_path(db_path)
         self._local = threading.local()
         self._init_db()
 
