@@ -193,12 +193,14 @@ ai-box/
 │       ├── plugin.json       # 插件配置
 │       └── algorithm.py      # 算法实现
 ├── scripts/                   # 启动和部署脚本
+├── tests/                     # 单元测试（pytest）
+├── .github/                   # CI 与自动评审配置
 └── README.md                 # 项目说明
 ```
 
 ## 支持的分析功能（69种算法）
 
-按实现模块划分为 8 大类，共 69 种（算法 ID 1–69，全部取自 `src/algorithms/algorithm_manager.py` 的 `ALGORITHM_CONFIG` 与算法注册表）：
+按实现模块划分为 8 大类，共 69 种（算法 ID 1–69，全部取自 `src/algorithms/algorithm_manager.py` 的 `self.algorithm_configs`（由 `_load_algorithm_configs` 加载）与算法注册表）：
 
 ### 1. 人员违规（7种）
 - 未佩戴安全帽报警、未戴口罩报警、未穿戴工作服报警、未佩戴安全带报警、未佩戴反光衣报警、骑车未带安全帽、骑摩托车进加油站
