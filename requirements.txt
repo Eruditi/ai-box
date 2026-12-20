@@ -1,24 +1,24 @@
 # 核心依赖
 opencv-python>=5.1.0.95
-PyYAML>=6.0.4
-fastapi>=0.166.0
-uvicorn>=0.56.0
+PyYAML>=6.0.5
+fastapi>=0.168.2
+uvicorn>=0.58.0
 psutil>=7.2.2
 numpy>=2.5.5
 
 # AI推理依赖
-ultralytics>=8.4.232
+ultralytics>=8.4.244
 onnxruntime>=1.32.0
 
 # 网络管理依赖 (Linux only)
-pyroute2>=0.9.7; sys_platform == "linux"
+pyroute2>=0.9.8; sys_platform == "linux"
 netifaces>=0.11.0
 
 # 存储管理依赖 (Linux only)
 pyudev>=0.24.5; sys_platform == "linux"
 
 # 摄像头和视频处理 (Linux only)
-gstreamer-python>=1.28.9; sys_platform == "linux"
+gstreamer-python>=1.28.10; sys_platform == "linux"
 
 # 系统服务 (Linux only)
 systemd-python>=235.0; sys_platform == "linux"
