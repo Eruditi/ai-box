@@ -175,7 +175,10 @@ ai-box/
 │   └── settings_high_performance.yaml  # 高性能版配置
 ├── src/                       # 源代码
 │   ├── algorithms/           # AI算法库（69种算法）
-│   ├── yolo_engine.py        # YOLO推理引擎（支持GPU加速）
+│   │   └── yolo_engine.py    # YOLO推理引擎（支持GPU加速）
+│   ├── models/               # YOLO 权重文件
+│   ├── web/                  # Web管理界面（templates / static）
+│   ├── web_server.py         # Web服务入口
 │   ├── gpu_accelerator.py    # GPU加速模块（TensorRT/ONNX/CUDA）
 │   ├── plugin_manager.py     # 插件系统（动态算法加载）
 │   ├── cloud_client.py       # 云端协同模块
@@ -189,9 +192,7 @@ ai-box/
 │   └── example_algorithm/    # 示例插件
 │       ├── plugin.json       # 插件配置
 │       └── algorithm.py      # 算法实现
-├── models/                    # AI模型
 ├── scripts/                   # 启动和部署脚本
-├── web/                      # Web管理界面
 └── README.md                 # 项目说明
 ```
 
