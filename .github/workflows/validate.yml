@@ -30,7 +30,7 @@ jobs:
       - name: YAML 配置校验
         run: |
           python -m pip install --quiet pyyaml
-          python -c "import glob,yaml;[yaml.safe_load(open(p,encoding='utf-8')) for p in sorted(glob.glob('.github/**/*.yml',recursive=True))];print('yaml ok')"
+          python -c "import glob,yaml;files=sorted(glob.glob('.github/**/*.yml',recursive=True)+glob.glob('.github/**/*.yaml',recursive=True));[yaml.safe_load(open(p,encoding='utf-8')) for p in files];print('yaml ok', len(files))"
 
       - name: Shell 脚本语法检查
         run: |
