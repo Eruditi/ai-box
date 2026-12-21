@@ -173,29 +173,45 @@ ai-box/
 ├── config/                    # 配置文件
 │   ├── settings.yaml         # 标准版配置
 │   └── settings_high_performance.yaml  # 高性能版配置
-├── src/                       # 源代码
+├── src/                       # 源代码（共 41 项，下面只列主要模块）
 │   ├── algorithms/           # AI算法库（69种算法）
 │   │   └── yolo_engine.py    # YOLO推理引擎（支持GPU加速）
 │   ├── models/               # YOLO 权重文件
 │   ├── web/                  # Web管理界面（templates / static）
 │   ├── web_server.py         # Web服务入口
+│   ├── main.py               # 主程序
 │   ├── gpu_accelerator.py    # GPU加速模块（TensorRT/ONNX/CUDA）
 │   ├── plugin_manager.py     # 插件系统（动态算法加载）
+│   ├── plugin_sdk.py         # 插件开发接口
 │   ├── cloud_client.py       # 云端协同模块
 │   ├── quality_controller.py # 质量控制模块（简化版）
+│   ├── ai_analyzer.py        # AI分析器
 │   ├── ai_analyzer_simple.py # AI分析器（简化版）
 │   ├── alert_pusher.py       # 告警推送模块
+│   ├── alert_database.py     # 告警落库
 │   ├── llm_engine.py         # LLM接入模块
 │   ├── camera_manager.py     # 标准版摄像头管理
-│   └── main.py               # 主程序
+│   ├── high_performance_camera_manager.py  # 高性能版摄像头管理
+│   ├── supervisor.py         # 进程守护
+│   ├── storage_manager.py    # 存储管理
+│   └── ...
 ├── plugins/                   # 插件目录
 │   └── example_algorithm/    # 示例插件
 │       ├── plugin.json       # 插件配置
 │       └── algorithm.py      # 算法实现
+├── ims/                       # README 与文档用图
 ├── scripts/                   # 启动和部署脚本
 ├── tests/                     # 单元测试（pytest）
-├── .github/                   # CI 与自动评审配置
-└── README.md                 # 项目说明
+├── .github/                   # CI、议题模板与自动评审配置
+├── .coderabbit.yaml           # 自动评审配置
+├── requirements.txt           # Python 依赖
+├── yolov8n.pt                 # 检测权重
+├── SECURITY.md                # 安全问题披露方式
+├── LICENSE
+├── README.md                  # 项目说明
+├── 算法说明文档.md
+├── 部署使用手册.md
+└── 高性能硬件部署手册.md
 ```
 
 ## 支持的分析功能（69种算法）
@@ -239,6 +255,11 @@ ai-box/
 - [部署使用手册](部署使用手册.md) - 标准版部署和使用指南
 - [高性能硬件部署手册](高性能硬件部署手册.md) - 高性能版详细部署指南
 - [算法说明文档](算法说明文档.md) - 69种算法详细说明
+
+## 参与贡献
+改动走 PR，说明改了什么和怎么验证的，细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+安全相关的问题不要开公开 issue，按 [SECURITY.md](SECURITY.md) 里的方式反馈。
 
 ## 版本历史
 ### v1.9.4 (2026-04-21)
