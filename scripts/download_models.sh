@@ -41,12 +41,12 @@ else
 fi
 
 # 下载MobileNet-SSD caffemodel文件
-if present "MobileNetSSD_deploy.caffemodel"; then
-    echo "- 模型已存在: MobileNetSSD_deploy.caffemodel"
+if present "mobilenet_iter_73000.caffemodel"; then
+    echo "- 模型已存在: mobilenet_iter_73000.caffemodel"
 else
     echo "正在下载模型文件(约23MB)..."
-    fetch "$CAFFEMODEL_URL" "MobileNetSSD_deploy.caffemodel"
-    echo "✓ 下载完成: MobileNetSSD_deploy.caffemodel"
+    fetch "$CAFFEMODEL_URL" "mobilenet_iter_73000.caffemodel"
+    echo "✓ 下载完成: mobilenet_iter_73000.caffemodel"
 fi
 
 echo ""
