@@ -14,6 +14,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # 把议题加进项目看板要这个权限，缺了 addProjectV2ItemById 会被拒
+      projects: write
     env:
       PR_AGENT_KEY: ${{ secrets.PR_AGENT_KEY }}
     steps:
