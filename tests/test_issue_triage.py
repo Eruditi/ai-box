@@ -44,7 +44,7 @@ def event(tmp_path, monkeypatch):
 def test_empty_comment_gets_the_fallback_reply(event, monkeypatch):
     """模型没吐正文时，议题也要收到一条回复，不能一条都没有。"""
     calls = []
-    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": ""})
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body, choices=None: {"labels": ["bug"], "comment": ""})
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
 
     assert issue_triage.main() == 0
@@ -57,7 +57,7 @@ def test_empty_comment_gets_the_fallback_reply(event, monkeypatch):
 
 def test_comment_is_posted_with_the_labels(event, monkeypatch):
     calls = []
-    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": "补一下版本号"})
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body, choices=None: {"labels": ["bug"], "comment": "补一下版本号"})
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
 
     assert issue_triage.main() == 0
@@ -70,7 +70,7 @@ def test_comment_is_posted_with_the_labels(event, monkeypatch):
 
 def test_dry_run_stays_quiet_when_there_is_no_comment(event, monkeypatch):
     monkeypatch.setenv("DRY_RUN", "1")
-    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["bug"], "comment": ""})
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body, choices=None: {"labels": ["bug"], "comment": ""})
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: pytest.fail("dry run 不该发请求"))
 
     assert issue_triage.main() == 0
@@ -88,7 +88,7 @@ def test_pick_labels_takes_a_string_and_ignores_case():
 def test_labels_survive_a_string_answer(event, monkeypatch):
     """模型把 labels 写成字符串时，标签也要真的落到议题上。"""
     calls = []
-    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": "Bug", "comment": "补一下版本号"})
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body, choices=None: {"labels": "Bug", "comment": "补一下版本号"})
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
 
     assert issue_triage.main() == 0
@@ -96,7 +96,7 @@ def test_labels_survive_a_string_answer(event, monkeypatch):
 
 
 def test_unknown_labels_are_reported_instead_of_vanishing(event, monkeypatch, capsys):
-    monkeypatch.setattr(issue_triage, "llm", lambda title, body: {"labels": ["chore"], "comment": "补一下版本号"})
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body, choices=None: {"labels": ["chore"], "comment": "补一下版本号"})
     monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: None)
 
     assert issue_triage.main() == 0
@@ -105,7 +105,7 @@ def test_unknown_labels_are_reported_instead_of_vanishing(event, monkeypatch, ca
 def test_model_failure_gets_the_fallback_reply(event, monkeypatch, capsys):
     """整条模型调用失败时，也不能留个红叉、零回复。"""
 
-    def boom(title, body):
+    def boom(title, body, choices=None):
         raise OSError("接口挂了")
 
     calls = []
@@ -134,3 +134,69 @@ def test_llm_retries_once_before_giving_up(monkeypatch):
 
     assert issue_triage.llm("标题", "正文") == {"labels": ["bug"], "comment": "好"}
     assert len(attempts) == 2
+
+
+def test_repo_labels_keep_real_names_and_drop_pr_only(monkeypatch):
+    """候选清单来自仓库真实标签：带空格的原始名要留住，PR 专用标签要剔掉。"""
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setattr(
+        issue_triage,
+        "gh",
+        lambda *a, **k: [
+            {"name": "Possible security concern"},
+            {"name": "bug"},
+            {"name": "Review effort 1/5"},
+            {"name": "dependencies"},
+            {"name": "Bug"},
+        ],
+    )
+
+    assert issue_triage.repo_labels("owner/repo") == {
+        "possible security concern": "Possible security concern",
+        "bug": "bug",
+    }
+
+
+def test_security_issue_gets_the_repo_security_label(event, monkeypatch):
+    """安全类议题要能被打上仓库自建的安全标签，而不是被归成 enhancement。"""
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    labels_api = [{"name": "Possible security concern"}, {"name": "bug"}, {"name": "enhancement"}]
+    calls = []
+
+    def fake_gh(method, path, payload=None):
+        calls.append((method, path, payload))
+        return labels_api if method == "GET" else None
+
+    monkeypatch.setattr(issue_triage, "gh", fake_gh)
+    monkeypatch.setattr(
+        issue_triage,
+        "llm",
+        lambda title, body, choices=None: {
+            "labels": ["Possible security concern", "bug"],
+            "comment": "这 45 条告警要逐条判误报还是真漏洞",
+        },
+    )
+
+    assert issue_triage.main() == 0
+    assert (
+        "POST",
+        "/repos/owner/repo/issues/7/labels",
+        {"labels": ["Possible security concern", "bug"]},
+    ) in calls
+
+
+def test_label_outside_the_repo_is_dropped(monkeypatch):
+    """模型只能打仓库真实存在的标签，清单外的名字一律丢弃。"""
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setattr(issue_triage, "gh", lambda *a, **k: [{"name": "bug"}])
+
+    assert issue_triage.pick_labels(["enhancement"], issue_triage.repo_labels("owner/repo")) == []
+
+
+def test_missing_token_falls_back_to_base_labels(monkeypatch):
+    """本地/测试环境没有 token 时不发请求，直接回落基础清单。"""
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(issue_triage, "gh", lambda *a, **k: pytest.fail("不该发请求"))
+
+    assert issue_triage.repo_labels("owner/repo") == {}
+    assert issue_triage.pick_labels(["Bug"], None) == ["bug"]
