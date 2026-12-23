@@ -90,8 +90,8 @@ def test_pr_gets_labels_when_the_repo_has_them(tmp_path, monkeypatch):
     assert ("POST", "/repos/owner/repo/issues/9/labels", {"labels": ["python"]}) in calls
 
 
-def test_pr_gets_no_labels_when_the_repo_has_none(tmp_path, monkeypatch):
-    """仓库没有 python 标签时绝不硬造：宁可少打也不让脚本给 PR 打错标签。"""
+def test_pr_gets_no_labels_when_none_of_them_match(tmp_path, monkeypatch):
+    """仓库有标签但都不匹配本次改动时绝不硬造：交集为空就不发 POST。"""
     path = tmp_path / "event.json"
     path.write_text(
         json.dumps(
@@ -112,7 +112,9 @@ def test_pr_gets_no_labels_when_the_repo_has_none(tmp_path, monkeypatch):
 
     calls = []
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
-    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [])
+    # 仓库有标签但都不匹配本次改动的类别：PR 改 .py，仓库只有 documentation，
+    # 交集应为空——这才能真测到「不硬造标签」，而不是桩返回空集让断言同义反复。
+    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [{"name": "documentation"}] if "labels" in p else [])
     assert pr_metadata.main() == 0
     assert not [c for c in calls if c[0] == "POST"]
 
