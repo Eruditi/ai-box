@@ -22,6 +22,10 @@ def _load():
 
 pr_metadata = _load()
 
+# labels_for 跟仓库真实标签取交集；这里把类别全集当 allowed 传进去，
+# 先单独锁「按文件路径推类别」这一段，交集行为由下面专门那条用例锁。
+ALL_CATEGORIES = {"python", "github_actions", "documentation", "c++"}
+
 
 @pytest.mark.parametrize(
     ("files", "expected"),
@@ -43,17 +47,22 @@ pr_metadata = _load()
     ],
 )
 def test_labels_for(files, expected):
-    assert pr_metadata.labels_for(files) == expected
+    assert pr_metadata.labels_for(files, ALL_CATEGORIES) == expected
+
+
+def test_labels_for_drops_labels_the_repo_does_not_have():
+    """交集不是并集：仓库没有的标签不打，标签清单变动不会让脚本硬造标签。"""
+    assert pr_metadata.labels_for(["src/a.py"], {"github_actions"}) == []
 
 
 def test_python_label_does_not_depend_on_mcp_server_prefix():
     """回归：旧规则要求路径以 mcp_server/ 开头，本仓库没有这个目录，
     结果所有 Python 改动都拿不到 python 标签。"""
-    assert pr_metadata.labels_for(["src/alert_pusher.py"]) == ["python"]
+    assert pr_metadata.labels_for(["src/alert_pusher.py"], ALL_CATEGORIES) == ["python"]
 
 
-def test_pr_gets_milestone_and_project(tmp_path, monkeypatch):
-    """容器存在时 PR 也挂里程碑、进项目看板；容器不存在时下面那条用例保证不硬填。"""
+def test_pr_gets_labels_when_the_repo_has_them(tmp_path, monkeypatch):
+    """只打仓库真实存在的标签：repo_labels 拿不到就空集，宁可少打也不硬造。"""
     path = tmp_path / "event.json"
     path.write_text(
         json.dumps(
@@ -74,21 +83,40 @@ def test_pr_gets_milestone_and_project(tmp_path, monkeypatch):
 
     calls = []
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
-    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [{"number": 2, "title": "持续维护"}])
-    monkeypatch.setattr(
-        pr_metadata,
-        "graphql",
-        lambda q, v=None: (
-            {"data": {"repository": {"projectsV2": {"nodes": [{"id": "PVT_x"}]}}}}
-            if "projectsV2" in q
-            else {"data": {"addProjectV2ItemById": {"item": {"id": "PVTI_x"}}}}
-        ),
-    )
+    # 仓库真实标签里只有 python：src/a.py 的改动应只打 python，不打别的
+    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [{"name": "python"}] if "labels" in p else None)
 
     assert pr_metadata.main() == 0
-    patch = [c for c in calls if c[0] == "PATCH"][0]
-    assert patch[2] == {"assignees": ["owner"], "milestone": 2}
     assert ("POST", "/repos/owner/repo/issues/9/labels", {"labels": ["python"]}) in calls
+
+
+def test_pr_gets_no_labels_when_none_of_them_match(tmp_path, monkeypatch):
+    """仓库有标签但都不匹配本次改动时绝不硬造：交集为空就不发 POST。"""
+    path = tmp_path / "event.json"
+    path.write_text(
+        json.dumps(
+            {
+                "pull_request": {
+                    "number": 9,
+                    "node_id": "PR_kwTEST",
+                    "user": {"login": "owner"},
+                    "_files": [{"filename": "src/alert_pusher.py"}],
+                },
+                "repository": {"full_name": "owner/repo", "owner": {"login": "owner"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(path))
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    calls = []
+    monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
+    # 仓库有标签但都不匹配本次改动的类别：PR 改 .py，仓库只有 documentation，
+    # 交集应为空——这才能真测到「不硬造标签」，而不是桩返回空集让断言同义反复。
+    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [{"name": "documentation"}] if "labels" in p else [])
+    assert pr_metadata.main() == 0
+    assert not [c for c in calls if c[0] == "POST"]
 
 
 @pytest.mark.parametrize(
@@ -140,7 +168,6 @@ def test_pr_body_gets_fixes_line(tmp_path, monkeypatch):
         "gh_json",
         lambda p: [] if "milestones" in p else ({"number": 42} if "/issues/42" in p else None),
     )
-    monkeypatch.setattr(pr_metadata, "graphql", lambda q, v=None: {})
 
     assert pr_metadata.main() == 0
     body_patch = [c for c in calls if c[1] == "/repos/owner/repo/pulls/9"]
@@ -171,8 +198,11 @@ def test_existing_fixes_line_is_not_duplicated(tmp_path, monkeypatch):
 
     calls = []
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
-    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [] if "milestones" in p else {"number": 42})
-    monkeypatch.setattr(pr_metadata, "graphql", lambda q, v=None: {})
+    monkeypatch.setattr(
+        pr_metadata,
+        "gh_json",
+        lambda p: [] if "labels" in p or "milestones" in p else {"number": 42},
+    )
 
     assert pr_metadata.main() == 0
     assert not [c for c in calls if c[1] == "/repos/owner/repo/pulls/9"]
