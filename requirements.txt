@@ -1,24 +1,27 @@
 # 核心依赖
-opencv-python>=5.1.0.95
-PyYAML>=6.0.5
-fastapi>=0.168.2
-uvicorn>=0.58.0
-psutil>=7.2.2
-numpy>=2.5.5
+opencv-python>=5.1.0.95,<6
+PyYAML>=6.0.5,<7
+fastapi>=0.168.2,<1
+uvicorn>=0.58.0,<1
+psutil>=7.2.2,<8
+numpy>=2.5.5,<3
 
 # AI推理依赖
-ultralytics>=8.4.244
-onnxruntime>=1.32.0
+ultralytics>=8.4.244,<9
+onnxruntime>=1.32.0,<2
 
 # 网络管理依赖 (Linux only)
-pyroute2>=0.9.8; sys_platform == "linux"
-netifaces>=0.11.0
+pyroute2>=0.9.8,<1; sys_platform == "linux"
+netifaces>=0.11.0,<1
 
 # 存储管理依赖 (Linux only)
-pyudev>=0.24.5; sys_platform == "linux"
+pyudev>=0.24.5,<1; sys_platform == "linux"
 
 # 摄像头和视频处理 (Linux only)
-gstreamer-python>=1.28.10; sys_platform == "linux"
+gstreamer-python>=1.28.10,<2; sys_platform == "linux"
 
 # 系统服务 (Linux only)
-systemd-python>=235.0; sys_platform == "linux"
+# systemd-python follows systemd's own version numbers (234, 235, ...), not
+# semver majors, so its cap is a loose guard against a scheme change rather than
+# a major boundary.
+systemd-python>=235.0,<300; sys_platform == "linux"
