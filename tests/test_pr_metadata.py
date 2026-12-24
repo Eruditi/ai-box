@@ -24,7 +24,7 @@ pr_metadata = _load()
 
 # labels_for 跟仓库真实标签取交集；这里把类别全集当 allowed 传进去，
 # 先单独锁「按文件路径推类别」这一段，交集行为由下面专门那条用例锁。
-ALL_CATEGORIES = {"python", "github_actions", "documentation", "c++"}
+ALL_CATEGORIES = {"python", "github_actions", "documentation", "c++", "dependencies"}
 
 
 @pytest.mark.parametrize(
@@ -42,7 +42,10 @@ ALL_CATEGORIES = {"python", "github_actions", "documentation", "c++"}
         (["README.md", "src/ai_provider.py"], ["documentation", "python"]),
         # 其余文件不该被贴上任何标签
         (["config/settings.yaml", "yolov8n.pt"], []),
-        (["requirements.txt"], []),
+        # 依赖清单按文件名认：改 requirements.txt 的 PR 以前一个标签都拿不到
+        (["requirements.txt"], ["dependencies"]),
+        (["mcp_server/requirements.txt"], ["dependencies"]),
+        (["pyproject.toml"], ["dependencies"]),
         ([], []),
     ],
 )
@@ -83,11 +86,80 @@ def test_pr_gets_labels_when_the_repo_has_them(tmp_path, monkeypatch):
 
     calls = []
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
+
+    def fake_json(path):
+        if "/issues/" in path:
+            return []  # 这条 PR 上还没有任何标签
+        if path.endswith("/labels?per_page=100"):
+            return [{"name": "python"}]
+        return None
+
     # 仓库真实标签里只有 python：src/a.py 的改动应只打 python，不打别的
-    monkeypatch.setattr(pr_metadata, "gh_json", lambda p: [{"name": "python"}] if "labels" in p else None)
+    monkeypatch.setattr(pr_metadata, "gh_json", fake_json)
 
     assert pr_metadata.main() == 0
     assert ("POST", "/repos/owner/repo/issues/9/labels", {"labels": ["python"]}) in calls
+
+
+def _run_with(tmp_path, monkeypatch, files, current, repo_labels):
+    """跑一遍 main，返回脚本发出的写请求。files 走事件里的 _files，不发网络请求。"""
+    path = tmp_path / "event.json"
+    path.write_text(
+        json.dumps(
+            {
+                "pull_request": {
+                    "number": 9,
+                    "node_id": "PR_kwTEST",
+                    "user": {"login": "owner"},
+                    "_files": [{"filename": name} for name in files],
+                },
+                "repository": {"full_name": "owner/repo", "owner": {"login": "owner"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(path))
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    calls = []
+    monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
+    monkeypatch.setattr(
+        pr_metadata,
+        "gh_json",
+        lambda p: current if "/issues/" in p else [{"name": n} for n in repo_labels],
+    )
+    assert pr_metadata.main() == 0
+    return calls
+
+
+def test_labels_are_reconciled_not_appended(tmp_path, monkeypatch):
+    """回归：以前只往后追加，PR 不再改 Python 文件了 python 标签还挂着。
+
+    PR-Agent 打的 Review effort 和人工标签不在 MANAGED 里，撤标签时不能碰。
+    """
+    calls = _run_with(
+        tmp_path,
+        monkeypatch,
+        files=["README.md"],
+        current=[{"name": "python"}, {"name": "Review effort 1/5"}],
+        repo_labels={"python", "documentation"},
+    )
+    assert ("DELETE", "/repos/owner/repo/issues/9/labels/python", None) in calls
+    assert ("POST", "/repos/owner/repo/issues/9/labels", {"labels": ["documentation"]}) in calls
+    dropped = [path for method, path, _ in calls if method == "DELETE"]
+    assert not any("Review" in path for path in dropped), dropped
+
+
+def test_assignee_is_set_on_every_pr(tmp_path, monkeypatch):
+    """回归：受理人曾被当死代码删掉，PR 侧栏一直是「无人」。"""
+    calls = _run_with(tmp_path, monkeypatch, files=["README.md"], current=[], repo_labels={"documentation"})
+    assert ("PATCH", "/repos/owner/repo/issues/9", {"assignees": ["owner"]}) in calls
+
+
+def test_reviewer_is_not_requested_from_the_author(tmp_path, monkeypatch):
+    """作者即唯一协作者时请求自审会被 GitHub 拒（422），脚本不能发这个请求。"""
+    calls = _run_with(tmp_path, monkeypatch, files=["README.md"], current=[], repo_labels={"documentation"})
+    assert not [path for _, path, _ in calls if "requested_reviewers" in path], calls
 
 
 def test_pr_gets_no_labels_when_none_of_them_match(tmp_path, monkeypatch):
