@@ -278,3 +278,16 @@ def test_existing_fixes_line_is_not_duplicated(tmp_path, monkeypatch):
 
     assert pr_metadata.main() == 0
     assert not [c for c in calls if c[1] == "/repos/owner/repo/pulls/9"]
+
+
+def test_label_case_difference_does_not_round_trip(tmp_path, monkeypatch):
+    """标签名大小写不一致时不能「删掉再加回」：两个请求都是白跑。"""
+    calls = _run_with(
+        tmp_path,
+        monkeypatch,
+        files=["README.md"],
+        current=[{"name": "Documentation"}],
+        repo_labels={"documentation"},
+    )
+    assert not [path for method, path, _ in calls if method == "DELETE"], calls
+    assert not [path for method, path, _ in calls if method == "POST" and path.endswith("/labels")], calls
