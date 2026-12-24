@@ -446,3 +446,14 @@ def test_issue_without_containers_is_left_clean(event, monkeypatch):
 )
 def test_blocked_by_number_only_trusts_explicit_wording(body, expected):
     assert issue_triage.blocked_by_number(body) == expected
+
+
+def test_reopened_issue_is_not_replied_to_again(event, monkeypatch):
+    """重开只对账分类，不能再发一条重复回复。"""
+    monkeypatch.setenv("ISSUE_ACTION", "reopened")
+    calls = []
+    monkeypatch.setattr(issue_triage, "llm", lambda title, body, *a, **k: {"labels": ["bug"], "comment": "又来了"})
+    monkeypatch.setattr(issue_triage, "gh", lambda *args, **kwargs: calls.append(args))
+
+    assert issue_triage.main() == 0
+    assert not [call for call in calls if call[1].endswith("/comments")], calls
