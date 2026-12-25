@@ -1,7 +1,7 @@
 """`.github/scripts/pr_metadata.py` 里标签规则的回归测试。
 
-脚本在 PR-Agent 之前跑，标签打错了后续流程就跟着错，所以这里只锁 `labels_for`
-的输入输出，不碰需要 token 的网络部分。
+脚本在 PR-Agent 之前跑，标签打错了后续流程就跟着错，所以这里只锁 `label_categories`
+与 `main` 的写请求，不碰需要 token 的网络部分。
 """
 
 import importlib.util
@@ -22,9 +22,8 @@ def _load():
 
 pr_metadata = _load()
 
-# labels_for 跟仓库真实标签取交集；这里把类别全集当 allowed 传进去，
-# 先单独锁「按文件路径推类别」这一段，交集行为由下面专门那条用例锁。
-ALL_CATEGORIES = {"python", "github_actions", "documentation", "c++", "dependencies"}
+# label_categories 只推类别，跟仓库真实标签取交集在 main 里做，
+# 交集行为由下面专门那条用例锁。
 
 
 @pytest.mark.parametrize(
@@ -50,18 +49,22 @@ ALL_CATEGORIES = {"python", "github_actions", "documentation", "c++", "dependenc
     ],
 )
 def test_labels_for(files, expected):
-    assert pr_metadata.labels_for(files, ALL_CATEGORIES) == expected
+    assert pr_metadata.label_categories(files) == expected
 
 
-def test_labels_for_drops_labels_the_repo_does_not_have():
+def test_labels_for_drops_labels_the_repo_does_not_have(tmp_path, monkeypatch):
     """交集不是并集：仓库没有的标签不打，标签清单变动不会让脚本硬造标签。"""
-    assert pr_metadata.labels_for(["src/a.py"], {"github_actions"}) == []
+    calls = _run_with(
+        tmp_path, monkeypatch,
+        files=["src/a.py"], current=[], repo_labels={"github_actions"},
+    )
+    assert not [c for c in calls if c[0] == "POST" and c[1].endswith("/labels")], calls
 
 
 def test_python_label_does_not_depend_on_mcp_server_prefix():
     """回归：旧规则要求路径以 mcp_server/ 开头，本仓库没有这个目录，
     结果所有 Python 改动都拿不到 python 标签。"""
-    assert pr_metadata.labels_for(["src/alert_pusher.py"], ALL_CATEGORIES) == ["python"]
+    assert pr_metadata.label_categories(["src/alert_pusher.py"]) == ["python"]
 
 
 def test_pr_gets_labels_when_the_repo_has_them(tmp_path, monkeypatch):
@@ -88,10 +91,12 @@ def test_pr_gets_labels_when_the_repo_has_them(tmp_path, monkeypatch):
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
 
     def fake_json(path):
-        if "/issues/" in path:
+        if "/issues/9/labels" in path:
             return []  # 这条 PR 上还没有任何标签
         if path.endswith("/labels?per_page=100"):
             return [{"name": "python"}]
+        if "/collaborators" in path or "/milestones" in path:
+            return []
         return None
 
     # 仓库真实标签里只有 python：src/a.py 的改动应只打 python，不打别的
@@ -123,11 +128,16 @@ def _run_with(tmp_path, monkeypatch, files, current, repo_labels):
 
     calls = []
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
-    monkeypatch.setattr(
-        pr_metadata,
-        "gh_json",
-        lambda p: current if "/issues/" in p else [{"name": n} for n in repo_labels],
-    )
+    def fake_json(path):
+        if path.endswith("/labels?per_page=100") and "/issues/" not in path:
+            return [{"name": n} for n in repo_labels]
+        if "/issues/9/labels" in path:
+            return current
+        if "/collaborators" in path or "/milestones" in path:
+            return []
+        return None
+
+    monkeypatch.setattr(pr_metadata, "gh_json", fake_json)
     assert pr_metadata.main() == 0
     return calls
 
@@ -270,11 +280,12 @@ def test_existing_fixes_line_is_not_duplicated(tmp_path, monkeypatch):
 
     calls = []
     monkeypatch.setattr(pr_metadata, "gh", lambda m, p, payload=None: calls.append((m, p, payload)) or 204)
-    monkeypatch.setattr(
-        pr_metadata,
-        "gh_json",
-        lambda p: [] if "labels" in p or "milestones" in p else {"number": 42},
-    )
+    def fake_json(path):
+        if "/collaborators" in path or "/labels" in path or "/milestones" in path:
+            return []
+        return {"number": 42}
+
+    monkeypatch.setattr(pr_metadata, "gh_json", fake_json)
 
     assert pr_metadata.main() == 0
     assert not [c for c in calls if c[1] == "/repos/owner/repo/pulls/9"]
